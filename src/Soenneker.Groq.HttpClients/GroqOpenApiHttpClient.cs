@@ -14,6 +14,8 @@ namespace Soenneker.Groq.HttpClients;
 /// <inheritdoc cref="IGroqOpenApiHttpClient" />
 public sealed class GroqOpenApiHttpClient : IGroqOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(GroqOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class GroqOpenApiHttpClient : IGroqOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(GroqOpenApiHttpClient), (config: _config, baseUrl: _config["Groq:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Groq:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Groq:ApiKey");
             string authHeaderName = state.config["Groq:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class GroqOpenApiHttpClient : IGroqOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(GroqOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(GroqOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
