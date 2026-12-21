@@ -14,12 +14,17 @@ namespace Soenneker.Groq.HttpClients;
 /// <inheritdoc cref="IGroqOpenApiHttpClient" />
 public sealed class GroqOpenApiHttpClient : IGroqOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(GroqOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(GroqOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://api.groq.com";
+    private static readonly Uri _prodBaseAddress = new("https://api.groq.com");
 
     public GroqOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class GroqOpenApiHttpClient : IGroqOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Groq:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Groq:ApiKey");
-            string authHeaderName = state.config["Groq:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Groq:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Groq:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Groq:ApiKey");
+            string authHeaderName = config["Groq:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Groq:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
